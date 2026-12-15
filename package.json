@@ -20,6 +20,7 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@webgpu/types": "^0.1.74",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "4.3.3",

@@ -111,10 +111,29 @@ export async function POST(request: Request) {
       },
     });
   } catch (error) {
-    if (error instanceof AIProviderError) {
+    if (request.signal.aborted) {
       return NextResponse.json(
-        { error: error.message },
-        { status: error.status }
+        { error: "AI analysis cancelled" },
+        { status: 499, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    if (error instanceof AIProviderError) {
+      const headers = new Headers({ "Cache-Control": "no-store" });
+
+      if (error.retryAfterSeconds !== undefined) {
+        headers.set("Retry-After", String(error.retryAfterSeconds));
+      }
+
+      return NextResponse.json(
+        {
+          error: error.message,
+          ...(error.upstreamStatus !== undefined
+            ? { upstreamStatus: error.upstreamStatus } : {}),
+          ...(error.attempts !== undefined
+            ? { attempts: error.attempts } : {}),
+        },
+        { status: error.status, headers }
       );
     }
 
@@ -124,13 +143,13 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json(
         { error: "AI analysis timed out" },
-        { status: 504 }
+        { status: 504, headers: { "Cache-Control": "no-store" } }
       );
     }
 
     return NextResponse.json(
       { error: "AI analysis failed" },
-      { status: 502 }
+      { status: 502, headers: { "Cache-Control": "no-store" } }
     );
   } finally {
     activeRequest = false;

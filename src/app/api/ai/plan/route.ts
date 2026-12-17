@@ -10,7 +10,7 @@ import {
 
 import {
   AIProviderError,
-} from "@/engines/ai/gemini";
+} from "@/engines/ai/gateway";
 
 const MAX_REQUEST_BYTES = 128_000;
 
@@ -51,10 +51,7 @@ export async function POST(request: Request) {
 
     const body = await request.text();
 
-    if (
-      Buffer.byteLength(body, "utf8") >
-      MAX_REQUEST_BYTES
-    ) {
+    if (Buffer.byteLength(body, "utf8") > MAX_REQUEST_BYTES) {
       return NextResponse.json(
         { error: "Planner request is too large" },
         { status: 413 }
@@ -62,7 +59,6 @@ export async function POST(request: Request) {
     }
 
     let json: unknown;
-
     try {
       json = JSON.parse(body);
     } catch {
@@ -72,34 +68,43 @@ export async function POST(request: Request) {
       );
     }
 
-    const parsed =
-      PlannerRequestSchema.safeParse(json);
+    const parsed = PlannerRequestSchema.safeParse(json);
 
     if (!parsed.success) {
       return NextResponse.json(
-        {
-          error: "Invalid planner request",
-          details: parsed.error.issues,
-        },
+        { error: "Invalid planner request", details: parsed.error.issues },
         { status: 400 }
       );
     }
 
-    const result = await generateEditPlan(
-      parsed.data,
-      request.signal
-    );
-
+    const result = await generateEditPlan(parsed.data, request.signal);
     return NextResponse.json(result, {
-      headers: {
-        "Cache-Control": "no-store",
-      },
+      headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
-    if (error instanceof AIProviderError) {
+    if (request.signal.aborted) {
       return NextResponse.json(
-        { error: error.message },
-        { status: error.status }
+        { error: "Editing planning cancelled" },
+        { status: 499, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    if (error instanceof AIProviderError) {
+      const headers = new Headers({ "Cache-Control": "no-store" });
+
+      if (error.retryAfterSeconds !== undefined) {
+        headers.set("Retry-After", String(error.retryAfterSeconds));
+      }
+
+      return NextResponse.json(
+        {
+          error: error.message,
+          ...(error.upstreamStatus !== undefined
+            ? { upstreamStatus: error.upstreamStatus } : {}),
+          ...(error.attempts !== undefined
+            ? { attempts: error.attempts } : {}),
+        },
+        { status: error.status, headers }
       );
     }
 
@@ -109,7 +114,7 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json(
         { error: "Editing planner timed out" },
-        { status: 504 }
+        { status: 504, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -126,7 +131,7 @@ export async function POST(request: Request) {
         error:
           "Unable to generate a valid editing plan",
       },
-      { status: 502 }
+      { status: 502, headers: { "Cache-Control": "no-store" } }
     );
   } finally {
     activeRequest = false;

@@ -7,23 +7,15 @@ import {
   type PlannerResponse,
 } from "../../contracts/planner";
 
-import {
-  buildPlannerContext,
-} from "../context/selector";
-
+import { buildPlannerContext } from "../context/selector";
 import { compilePlan } from "./compiler";
-
-import { AIProviderError } from "./gemini";
-
-import {
-  validateProject,
-} from "../timeline/validate";
+import { AIProviderError, requestGemini } from "./gateway";
+import { validateProject } from "../timeline/validate";
 
 const ProviderResponseSchema = z.object({
   candidates: z.array(
     z.object({
       finishReason: z.string().optional(),
-
       content: z.object({
         parts: z.array(
           z.object({
@@ -116,13 +108,13 @@ export async function generateEditPlan(
 
   const apiKey = process.env.GEMINI_API_KEY;
 
-  const model =
+  const primaryModel =
     process.env.GEMINI_MODEL ??
     "gemini-3.5-flash-lite";
 
   if (
     !apiKey ||
-    !/^[a-zA-Z0-9.-]+$/.test(model)
+    !/^[a-zA-Z0-9.-]+$/.test(primaryModel)
   ) {
     throw new AIProviderError(
       "AI provider is not configured",
@@ -182,71 +174,44 @@ speech editing and motion effects are unsupported.
 Return concise reasons for the selected clips.
 `;
 
-  const timeout = AbortSignal.timeout(60_000);
-
-  const combinedSignal = signal
-    ? AbortSignal.any([signal, timeout])
-    : timeout;
-
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-    {
-      method: "POST",
-
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
+  const { data: providerData, model } = await requestGemini({
+    apiKey,
+    primaryModel,
+    fallbackModel: process.env.GEMINI_FALLBACK_MODEL || undefined,
+    signal,
+    timeoutMs: 60_000,
+    payload: {
+      systemInstruction: {
+        parts: [
+          { text: systemPrompt },
+        ],
       },
 
-      body: JSON.stringify({
-        systemInstruction: {
+      contents: [
+        {
+          role: "user",
+
           parts: [
-            { text: systemPrompt },
+            {
+              text: JSON.stringify(context),
+            },
           ],
         },
+      ],
 
-        contents: [
-          {
-            role: "user",
+      generationConfig: {
+        responseMimeType: "application/json",
 
-            parts: [
-              {
-                text: JSON.stringify(context),
-              },
-            ],
-          },
-        ],
+        responseJsonSchema: z.toJSONSchema(
+          ModelPlanSchema
+        ),
 
-        generationConfig: {
-          responseMimeType: "application/json",
+        maxOutputTokens: 4096,
+      },
+    },
+  });
 
-          responseJsonSchema: z.toJSONSchema(
-            ModelPlanSchema
-          ),
-
-          maxOutputTokens: 4096,
-        },
-      }),
-
-      signal: combinedSignal,
-
-      cache: "no-store",
-    }
-  );
-
-  if (!response.ok) {
-    throw new AIProviderError(
-      response.status === 429
-        ? "AI quota exceeded"
-        : `Planner provider failed (${response.status})`,
-
-      response.status === 429 ? 429 : 502
-    );
-  }
-
-  const data = ProviderResponseSchema.parse(
-    await response.json()
-  );
+  const data = ProviderResponseSchema.parse(providerData);
 
   const candidate = data.candidates?.[0];
 

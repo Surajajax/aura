@@ -24,7 +24,7 @@ import TimelinePlayer, { type TimelinePlayerHandle } from "./timeline-player";
 type Session = {
   history: EditorHistory;
   files: Map<string, File>;
-  response: PlannerResponse;
+  response: PlannerResponse | null;
   proposedProject: Project | null;
   instruction: string;
   analysisTokens: number | null;
@@ -345,7 +345,7 @@ export default function EditorWorkspace(props: WorkspaceProps) {
               {url && <a className={primary + " inline-block"} href={url} download="aura-edited.mp4">Download MP4</a>}
             </section>
 
-            {session && (
+            {session?.response && (
               <section className={panel + " space-y-3"}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-semibold">AI plan</h2>
@@ -411,7 +411,7 @@ export default function EditorWorkspace(props: WorkspaceProps) {
                     </div>
                   </>
                 ) : (
-                  <p className="text-sm text-neutral-300">{session.response.plan.clips[index]?.reason ?? "Approve the plan to edit this clip."}</p>
+                  <p className="text-sm text-neutral-300">{session.response?.plan.clips[index]?.reason ?? "Approve the plan to edit this clip."}</p>
                 )}
               </>
             ) : (

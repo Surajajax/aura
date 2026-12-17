@@ -36,10 +36,20 @@ import {
   exportTimeline,
 } from "@/engines/export/timeline-exporter";
 
+import {
+  saveProject,
+  loadProject,
+} from "@/engines/persistence/project-store";
+
+import {
+  fingerprintFile,
+  verifyRelink,
+} from "@/engines/persistence/asset-relink";
+
 type Session = {
   history: ReturnType<typeof createHistory>;
   files: Map<string, File>;
-  response: PlannerResponse;
+  response: PlannerResponse | null;
   proposedProject: Project | null;
   instruction: string;
   analysisTokens: number | null;
@@ -332,7 +342,7 @@ export default function EditorPage() {
     if (
       !session ||
       session.approved ||
-      !session.response.command ||
+      !session.response?.command ||
       loading
     ) {
       return;
@@ -450,7 +460,37 @@ export default function EditorPage() {
       setLoading(false);
     }
   }
+  async function handleRelink(assetId: string, file: File) {
+  if (!session || loading || controller.current) return false;
 
+  const asset = session.history.project.assets.find(
+    (item) => item.id === assetId
+  );
+
+  if (!asset) {
+    setError("Asset not found.");
+    return false;
+  }
+
+  setLoading(true);
+  setError("");
+
+  try {
+    await verifyRelink(asset, file);
+
+    const files = new Map(session.files);
+    files.set(assetId, file);
+
+    setSession({ ...session, files });
+    setStatus(`Relinked ${asset.name}`);
+    return true;
+    } catch (error) {
+    setError(error instanceof Error ? error.message : "Relinking failed");
+    return false;
+    } finally {
+    setLoading(false);
+    }
+  }
   function handleFiles(selected: File[]) {
     if (loading || controller.current) return;
 
@@ -468,8 +508,95 @@ export default function EditorPage() {
     setError(selected.length > 5 ? "Select a maximum of five videos" : "");
   }
 
+  async function handleSave() {
+    if (!session?.approved || loading || controller.current) return;
+    setLoading(true);
+    setError("");
+    try {
+      const project = session.history.project;
+      const assets: Project["assets"] = [];
+      for (const asset of project.assets) {
+        const file = session.files.get(asset.id);
+        if (!file) throw new Error(`Relink ${asset.name} before saving.`);
+        assets.push({
+          ...asset,
+          fingerprint: asset.fingerprint ?? await fingerprintFile(file),
+        });
+      }
+      const savedProject: Project = { ...project, assets };
+      await saveProject(savedProject);
+      localStorage.setItem("aura-last-project", savedProject.id);
+      setStatus("Project saved locally");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Save failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRestore() {
+    if (loading || controller.current) return;
+    setLoading(true);
+    setError("");
+    try {
+      const id = localStorage.getItem("aura-last-project");
+      if (!id) throw new Error("No saved project found.");
+      const project = await loadProject(id);
+      if (!project) throw new Error("Saved project not found.");
+      if (session && !window.confirm("Replace the current timeline?")) return;
+      setSession({
+        history: createHistory(project),
+        files: new Map(),
+        response: null,
+        proposedProject: null,
+        instruction: "",
+        analysisTokens: null,
+        cacheHits: 0,
+        approved: true,
+      });
+      setFiles([]);
+      setUrl("");
+      setProgress(0);
+      setConsent(false);
+      setStatus("Project restored. Relink the source files.");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Restore failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
-    <EditorWorkspace
+    <>
+      <div className="flex gap-3 p-4">
+        <button type="button" disabled={!session?.approved || loading}
+          onClick={() => void handleSave()}
+          className="rounded bg-purple-400 px-4 py-2 text-black disabled:opacity-40">
+          Save Project
+        </button>
+        <button type="button" disabled={loading}
+          onClick={() => void handleRestore()}
+          className="rounded border px-4 py-2 disabled:opacity-40">
+          Restore Project
+        </button>
+      </div>
+      {session?.approved && session.history.project.assets
+        .filter((asset) => !session.files.has(asset.id))
+        .map((asset) => (
+          <div key={asset.id} className="p-4">
+            <p>Relink {asset.name}</p>
+            <input type="file" accept="video/mp4,.mp4" disabled={loading}
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                const linked = await handleRelink(asset.id, file);
+                if (linked) setFiles((previous) => [...previous, file]);
+              }} />
+          </div>
+        ))}
+
+      <EditorWorkspace
       files={files}
       instruction={instruction}
       consent={consent}
@@ -493,6 +620,7 @@ export default function EditorPage() {
       onCancel={() => controller.current?.abort()}
       onExport={() => void handleExport()}
       onEdit={handleManualEdit}
-    />
+      />
+    </>
   );
 }

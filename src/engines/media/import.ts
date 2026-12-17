@@ -11,6 +11,7 @@ import {
 } from "../../contracts/project";
 
 import { assertMediaSupport } from "./capabilities";
+import { fingerprintFile } from "../persistence/asset-relink";
 
 const MAX_FILE_BYTES = 256 * 1024 * 1024;
 const MAX_DURATION_US = 120_000_000;
@@ -168,7 +169,7 @@ export async function importMedia(
       width,
       height,
       hasAudio: audioTrack !== null,
-      fingerprint: null,
+      fingerprint: await fingerprintFile(file),
       status: "ready",
     });
 

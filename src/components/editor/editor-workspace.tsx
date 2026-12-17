@@ -17,6 +17,8 @@ import {
   moveClip,
 } from "@/engines/editor/actions";
 import ClipInspector from "./clip-inspector";
+import Timeline from "./timeline";
+import { resolveTimelineDrop, type TimelineDrag } from "./timeline-reorder";
 import TimelinePlayer, { type TimelinePlayerHandle } from "./timeline-player";
 
 type Session = {
@@ -101,81 +103,6 @@ function VideoPreview({
         </p>
       )}
     </div>
-  );
-}
-
-function Timeline({
-  project,
-  selectedId,
-  onSelect,
-  playheadUs,
-  onSeek,
-}: {
-  project: Project | null;
-  selectedId: string | undefined;
-  onSelect: (id: string) => void;
-  playheadUs?: number;
-  onSeek?: (positionUs: number) => void;
-}) {
-  const clips = project?.timeline.clips ?? [];
-  const duration = project?.timeline.durationUs ?? 0;
-  const ticks = Array.from({ length: 5 }, (_, i) => duration * i / 4);
-
-  return (
-    <section className={panel + " space-y-4"}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Timeline</h2>
-        <span className="text-xs text-neutral-400">
-          {clips.length} clips · {seconds(duration)} · {project?.timeline.fps ?? 30} FPS
-        </span>
-      </div>
-      {clips.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-[#363941] p-8 text-center text-sm text-neutral-400">
-          Generate an AI plan to add clips.
-        </p>
-      ) : (
-        <div className="overflow-x-auto">
-          <div className="min-w-[560px]">
-            <div className="flex justify-between pb-2 text-xs text-neutral-500">
-              {ticks.map((tick, i) => <span key={i}>{seconds(tick)}</span>)}
-            </div>
-            <div className="relative flex h-24 overflow-hidden rounded-md border border-[#363941]">
-              {clips.map((clip, i) => (
-                <button
-                  key={clip.id}
-                  type="button"
-                  aria-pressed={clip.id === selectedId}
-                  onClick={() => onSelect(clip.id)}
-                  style={{ flex: `${clip.sourceOutUs - clip.sourceInUs} 1 0%` }}
-                  className={
-                    "min-w-0 overflow-hidden border-r border-[#101114] p-2 text-left text-sm " +
-                    (clip.id === selectedId
-                      ? "bg-[#554c91] ring-2 ring-inset ring-[#b7abff]"
-                      : "bg-[#293b52] hover:bg-[#354b68]")
-                  }
-                  title={`Clip ${i + 1} · ${seconds(clip.sourceOutUs - clip.sourceInUs)}`}
-                >
-                  <span className="block truncate font-semibold">Clip {i + 1}</span>
-                  <span className="block truncate text-xs text-neutral-300">
-                    {seconds(clip.sourceOutUs - clip.sourceInUs)}
-                  </span>
-                </button>
-              ))}
-              {playheadUs !== undefined && duration > 0 && (
-                <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-white shadow"
-                  style={{ left: `${Math.min(99.9, Math.max(0, playheadUs / duration * 100))}%` }} />
-              )}
-            </div>
-            {onSeek && (
-              <input aria-label="Scrub timeline" type="range" min={0} max={duration} step={1}
-                value={Math.min(duration, playheadUs ?? 0)}
-                onChange={(event) => onSeek(Number(event.target.value))}
-                className="mt-2 w-full accent-[#9b8cff]" />
-            )}
-          </div>
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -272,6 +199,23 @@ export default function EditorWorkspace(props: WorkspaceProps) {
   function exportCurrent() {
     setView("timeline");
     onExport();
+  }
+
+  function reorderClip(drag: TimelineDrag, insertionIndex: number) {
+    if (!approved || loading || rendering || !project ||
+      resolveTimelineDrop(project, drag, insertionIndex) === null) return false;
+
+    const changed = onEdit((history) => {
+      const toIndex = resolveTimelineDrop(history.project, drag, insertionIndex);
+      return toIndex === null ? history : moveClip(history, drag.clipId, toIndex);
+    });
+    if (changed) {
+      setSelectedId(drag.clipId);
+      const moved = clips.find((item) => item.id === drag.clipId);
+      const file = moved ? session?.files.get(moved.assetId) : undefined;
+      if (file) setSelectedFile(file);
+    }
+    return changed;
   }
 
   return (
@@ -477,9 +421,12 @@ export default function EditorWorkspace(props: WorkspaceProps) {
         </div>
 
         <Timeline
+          key={`${project?.id}-${project?.revision}-${approved && !loading && !rendering}`}
           project={project}
           selectedId={clip?.id}
           onSelect={selectClip}
+          canReorder={approved && !loading && !rendering}
+          onReorder={reorderClip}
           playheadUs={view === "live" && approved ? livePositionUs : undefined}
           onSeek={view === "live" && approved && !loading
             ? (positionUs) => liveRef.current?.seek(positionUs)

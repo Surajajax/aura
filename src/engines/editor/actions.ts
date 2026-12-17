@@ -63,6 +63,9 @@ export function moveClip(
   clipId: string,
   toIndex: number
 ): EditorHistory {
+  const fromIndex = history.project.timeline.clips.findIndex((clip) => clip.id === clipId);
+  if (fromIndex !== -1 && fromIndex === toIndex) return history;
+
   return applyOperations(history, [
     {
       type: "move",

@@ -373,6 +373,7 @@ export default function EditorPage() {
 
     try {
       const history = action(session.history);
+      if (history === session.history) return false;
 
       setSession({ ...session, history });
       // An exported preview belongs to the previous revision.

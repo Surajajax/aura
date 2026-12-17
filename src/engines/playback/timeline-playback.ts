@@ -373,6 +373,7 @@ export class TimelinePlayback {
       if (!target) return;
 
       this.positionUs = target.positionUs;
+      this.activeIndex = -1;
       this.playing = autoplay;
       this.loading = true;
       this.error = "";
@@ -635,6 +636,11 @@ export class TimelinePlayback {
         : "Playback failed";
 
     this.publish();
+  }
+
+  getPreviewClip(): TimelineClip | null {
+    if (this.disposed || this.loading || this.error) return null;
+    return this.segments[this.activeIndex]?.clip ?? null;
   }
 
   seek(positionUs: number) {

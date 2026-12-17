@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import type { Project } from "@/contracts/project";
+import { LivePreview, type PreviewRendererStatus } from "@/engines/render/live-preview";
 
 import {
   TimelinePlayback,
@@ -44,6 +45,8 @@ const TimelinePlayer = forwardRef<
 
   const engineRef =
     useRef<TimelinePlayback | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [rendererStatus, setRendererStatus] = useState<PreviewRendererStatus>("fallback");
 
   const [snapshot, setSnapshot] =
     useState<PlaybackSnapshot>({
@@ -57,8 +60,9 @@ const TimelinePlayer = forwardRef<
 
   useEffect(() => {
     const video = videoRef.current;
+    const canvas = canvasRef.current;
 
-    if (!video) return;
+    if (!video || !canvas) return;
 
     const engine = new TimelinePlayback(
       video,
@@ -68,14 +72,17 @@ const TimelinePlayer = forwardRef<
         setSnapshot(state);
 
         onPosition(state.positionUs);
+        preview?.refresh();
       }
     );
 
     engineRef.current = engine;
+    const preview = new LivePreview(video, canvas, () => engine.getPreviewClip(), setRendererStatus);
 
     engine.seek(0);
 
     return () => {
+      preview?.dispose();
       engine.dispose();
 
       engineRef.current = null;
@@ -122,6 +129,13 @@ const TimelinePlayer = forwardRef<
           playsInline
           preload="auto"
           className="h-full w-full object-contain"
+        />
+
+        <canvas
+          ref={canvasRef}
+          hidden
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
         />
 
         {snapshot.loading && (
@@ -200,10 +214,12 @@ const TimelinePlayer = forwardRef<
         className="w-full accent-[#9b8cff]"
       />
 
-      <p className="text-xs text-neutral-400">
-        Live timeline preview · trim and audio
-        gain applied · colour effects appear
-        in exported MP4.
+      <p role="status" className="text-xs text-neutral-400">
+        Renderer: {rendererStatus === "webgpu" ? "WebGPU" : "fallback"}
+        {rendererStatus === "webgpu"
+          ? " · Live colour grading uses each clip's applied effects."
+          : " · Native video preview; colour grading is unavailable here. Effects still apply to export."}
+        {" Trim and audio gain applied."}
       </p>
 
       {snapshot.audioLimited && (

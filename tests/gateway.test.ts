@@ -177,15 +177,16 @@ describe("AI provider gateway", () => {
 
   it("cancels an in-flight request with the original reason", async () => {
     const controller = new AbortController();
+    const cancellationReason = new Error("User cancelled");
     const fetchMock = vi.fn((_url, init: RequestInit) => {
       const pending = waitForAbort(init.signal!);
-      controller.abort(new Error("User cancelled"));
+      controller.abort(cancellationReason);
       return pending;
     });
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(requestGemini({ ...options, signal: controller.signal }))
-      .rejects.toBe(controller.signal.reason);
+      .rejects.toBe(cancellationReason);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

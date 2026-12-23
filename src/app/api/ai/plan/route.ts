@@ -11,13 +11,15 @@ import {
 import {
   AIProviderError,
 } from "@/engines/ai/gateway";
+import { isDemoAuthorized } from "@/engines/security/demo-auth";
+import { QuotaExceededError, QuotaUnavailableError } from "@/engines/security/daily-quota";
 
 const MAX_REQUEST_BYTES = 128_000;
 
 let activeRequest = false;
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV !== "development") {
+  if (process.env.NODE_ENV === "production" && !isDemoAuthorized(request)) {
     return NextResponse.json(
       {
         error: "Planner is development-only",
@@ -106,6 +108,13 @@ export async function POST(request: Request) {
         },
         { status: error.status, headers }
       );
+    }
+
+    if (error instanceof QuotaExceededError) {
+      return NextResponse.json({ error: "Daily AI attempt limit reached" }, { status: 429, headers: { "Cache-Control": "no-store" } });
+    }
+    if (error instanceof QuotaUnavailableError) {
+      return NextResponse.json({ error: "AI quota service unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
 
     if (

@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { consumeDailyAttempt } from "../security/daily-quota";
 
 export class AIProviderError extends Error {
   readonly status: number;
@@ -181,6 +182,9 @@ export async function requestGemini({
 
       let response: Response;
 
+      // Reserve quota before every network attempt; Redis errors fail closed.
+      // Keep quota errors outside the network catch so they retain their type.
+      await consumeDailyAttempt();
       try {
         response = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,

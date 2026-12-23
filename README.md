@@ -81,10 +81,14 @@ Install dependencies:
 pnpm install
 ```
 
-Create a `.env.local` file:
+Create a `.env.local` file (see `.env.example`):
 
 ```dotenv
 GEMINI_API_KEY=your_api_key
+DEMO_ACCESS_SECRET=use-a-random-secret-of-at-least-32-characters
+UPSTASH_REDIS_REST_URL=https://your-database.upstash.io
+UPSTASH_REDIS_REST_TOKEN=your_upstash_rest_token
+AI_DAILY_ATTEMPT_LIMIT=50
 ```
 
 Start the development server:
@@ -94,6 +98,10 @@ pnpm dev
 ```
 
 Open http://localhost:3000/editor
+
+## Vercel deployment preparation
+
+Set `GEMINI_API_KEY`, `DEMO_ACCESS_SECRET` (at least 32 random characters), `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN` in Vercel Project Settings → Environment Variables. `AI_DAILY_ATTEMPT_LIMIT` is optional and defaults to 50. Keep these values server-side and out of source control. Production visitors sign in at `/demo-access`; successful sessions use a signed, expiring HttpOnly cookie. Configure separate values for Preview and Production environments. The AI routes remain available without login during local development.
 
 ## Testing
 
